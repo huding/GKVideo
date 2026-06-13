@@ -1,0 +1,17 @@
+[Unit]
+Description=GKVideo Web UI + Public API
+PartOf=gkvideo.service
+After=gkvideo-comfyui.service network-online.target
+Requires=gkvideo-comfyui.service
+
+[Service]
+Type=simple
+WorkingDirectory=@GKV_ROOT@
+ExecStart=/bin/bash @GKV_ROOT@/scripts/run.sh app
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:@GKV_ROOT@/storage/logs/app.log
+StandardError=append:@GKV_ROOT@/storage/logs/app.log
+
+[Install]
+WantedBy=gkvideo.service

@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GKVideo — API Documentation</title>
+<link rel="stylesheet" href="/style.css?v=10" />
+<link rel="stylesheet" href="/docs.css?v=2" />
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">GK</div>
+      <div>
+        <div class="brand-name">GKVideo</div>
+        <div class="brand-tag">API Documentation</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <nav class="topbar-nav">
+        <a href="/">Trang chủ</a>
+        <a href="/api-docs" class="active">API Docs</a>
+        <a href="/docs" target="_blank" rel="noopener">OpenAPI</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main class="docs-page">
+  <div class="docs-hero">
+    <h1>Tài liệu API tích hợp</h1>
+    <p>
+      REST API tạo video + âm thanh gốc bằng LTX-2.3. Gửi prompt (hoặc ảnh + prompt),
+      chọn tỉ lệ khung hình, độ phân giải và số giây — server tự tính width/height/frames/fps/steps/cfg.
+    </p>
+    <div class="docs-links">
+      <a href="/docs" target="_blank" rel="noopener">Swagger UI (/docs)</a>
+      <a href="/redoc" target="_blank" rel="noopener">ReDoc (/redoc)</a>
+      <a href="/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a>
+    </div>
+  </div>
+
+  <nav class="docs-nav">
+    <a href="#overview">Tổng quan</a>
+    <a href="#auth">Xác thực</a>
+    <a href="#flow">Luồng tích hợp</a>
+    <a href="#endpoints">Endpoints</a>
+    <a href="#job">Đối tượng Job</a>
+    <a href="#params">Tham số</a>
+    <a href="#errors">Lỗi</a>
+    <a href="#examples">Ví dụ code</a>
+    <a href="#notes">Lưu ý vận hành</a>
+  </nav>
+
+  <!-- ── Overview ── -->
+  <section class="docs-section" id="overview">
+    <h2>Tổng quan</h2>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Base URL</th><td><code>http://&lt;host&gt;:8100</code> (mặc định local)</td></tr>
+        <tr><th>API công khai</th><td><code>/api/v1/*</code> — yêu cầu API key</td></tr>
+        <tr><th>Web UI (nội bộ)</th><td><code>/ui/*</code> — không cần API key</td></tr>
+        <tr><th>File output</th><td><code>/files/outputs/&lt;job_id&gt;.mp4</code></td></tr>
+        <tr><th>Health</th><td><code>GET /health</code> — không cần auth</td></tr>
+        <tr><th>CORS</th><td>Mở (<code>Access-Control-Allow-Origin: *</code>)</td></tr>
+        <tr><th>Định dạng</th><td>JSON (trừ image-to-video dùng <code>multipart/form-data</code>)</td></tr>
+      </table>
+    </div>
+    <div class="docs-note docs-warn">
+      Worker chạy <strong>một job GPU tại một thời điểm</strong>. Các request đồng thời được xếp hàng
+      (<code>queued</code>). Thiết kế phù hợp máy một GPU (ví dụ RTX 4060 Ti).
+    </div>
+  </section>
+
+  <!-- ── Auth ── -->
+  <section class="docs-section" id="auth">
+    <h2>Xác thực</h2>
+    <p>Mọi route <code>/api/v1/*</code> yêu cầu API key cố định. Gửi theo một trong hai cách:</p>
+    <pre class="docs-code"><code>Authorization: Bearer gkv_dev
+# hoặc
+X-API-Key: gkv_dev</code></pre>
+    <p>Key mặc định là <code>gkv_dev</code>. Có thể đổi qua biến môi trường <code>GKV_API_KEY</code> khi khởi động server.</p>
+  </section>
+
+  <!-- ── Flow ── -->
+  <section class="docs-section" id="flow">
+    <h2>Luồng tích hợp đề xuất</h2>
+    <div class="docs-flow">
+      <span>1. POST tạo job</span>
+      <span class="arrow">→</span>
+      <span>2. Nhận job ID</span>
+      <span class="arrow">→</span>
+      <span>3. Poll GET /jobs/{id}</span>
+      <span class="arrow">→</span>
+      <span>4. status = done</span>
+      <span class="arrow">→</span>
+      <span>5. Tải video_url</span>
+    </div>
+    <ol>
+      <li>Gọi <code>POST /api/v1/text-to-video</code> hoặc <code>POST /api/v1/image-to-video</code>.</li>
+      <li>Response trả về <code>JobOut</code> với <code>status: "queued"</code> và <code>id</code>.</li>
+      <li>Poll <code>GET /api/v1/jobs/{id}</code> mỗi 2–5 giây.</li>
+      <li>Theo dõi <code>status</code> và <code>progress</code> (0.0 → 1.0 khi <code>running</code>).</li>
+      <li>Khi <code>status === "done"</code>, dùng <code>video_url</code> (đường dẫn tương đối) ghép với base URL để tải MP4.</li>
+      <li>Nếu <code>status === "error"</code>, đọc trường <code>error</code>.</li>
+    </ol>
+    <div class="docs-note">
+      <code>video_url</code> và <code>thumb_url</code> là đường dẫn tương đối (ví dụ <code>/files/outputs/job_abc.mp4</code>).
+      URL đầy đủ: <code>{BASE_URL}{video_url}</code>.
+    </div>
+  </section>
+
+  <!-- ── Endpoints ── -->
+  <section class="docs-section" id="endpoints">
+    <h2>Endpoints — Public API <span class="docs-badge">/api/v1</span></h2>
+
+    <h3>Health check</h3>
+    <div class="docs-endpoint">
+      <span class="docs-method get">GET</span>
+      <span class="path">/health</span>
+    </div>
+    <p>Không cần auth. Kiểm tra server và ComfyUI.</p>
+    <pre class="docs-code"><code>{
+  "status": "ok",
+  "comfyui": true   // false = inference engine chưa chạy, job sẽ lỗi
+}</code></pre>
+
+    <h3>Text → Video</h3>
+    <div class="docs-endpoint">
+      <span class="docs-method post">POST</span>
+      <span class="path">/api/v1/text-to-video</span>
+    </div>
+    <p><strong>Headers:</strong> <code>Authorization</code> hoặc <code>X-API-Key</code>, <code>Content-Type: application/json</code></p>
+    <p><strong>Body:</strong> JSON — chỉ cần <code>prompt</code> + tùy chọn <code>aspect</code>, <code>resolution</code>, <code>duration</code>.</p>
+    <pre class="docs-code"><code>curl -X POST http://localhost:8100/api/v1/text-to-video \
+  -H "Authorization: Bearer gkv_dev" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "A woman walking on a beach at sunset, cinematic, waves sound",
+    "aspect": "16:9",
+    "resolution": "720p",
+    "duration": 5
+  }'</code></pre>
+    <p><strong>Response 200:</strong> <code>JobOut</code></p>
+
+    <h3>Image → Video</h3>
+    <div class="docs-endpoint">
+      <span class="docs-method post">POST</span>
+      <span class="path">/api/v1/image-to-video</span>
+    </div>
+    <p><strong>Headers:</strong> <code>Authorization</code> hoặc <code>X-API-Key</code></p>
+    <p><strong>Body:</strong> <code>multipart/form-data</code></p>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Field</th><th>Type</th><th>Bắt buộc</th><th>Mô tả</th></tr>
+        <tr><td><code>image</code></td><td>file</td><td>Có</td><td>Ảnh tham chiếu (JPEG, PNG, WebP…)</td></tr>
+        <tr><td><code>prompt</code></td><td>string</td><td>Có</td><td>Mô tả chuyển động / cảnh</td></tr>
+        <tr><td><code>aspect</code></td><td>string</td><td>Không</td><td><code>16:9</code> (mặc định), <code>9:16</code>, <code>1:1</code>, <code>4:3</code></td></tr>
+        <tr><td><code>resolution</code></td><td>string</td><td>Không</td><td><code>720p</code> (mặc định), <code>480p</code>, <code>1080p</code>*</td></tr>
+        <tr><td><code>duration</code></td><td>int</td><td>Không</td><td><code>5</code> (mặc định), <code>3</code>, <code>8</code> (giây)</td></tr>
+        <tr><td><code>negative_prompt</code></td><td>string</td><td>Không</td><td>Mặc định có sẵn trên server</td></tr>
+        <tr><td><code>seed</code></td><td>int</td><td>Không</td><td>0 = ngẫu nhiên mỗi job</td></tr>
+      </table>
+    </div>
+    <p>* <code>1080p</code> có thể bị tắt theo VRAM profile — xem <a href="#params">Tham số</a>.</p>
+    <pre class="docs-code"><code>curl -X POST http://localhost:8100/api/v1/image-to-video \
+  -H "X-API-Key: gkv_dev" \
+  -F "prompt=Natural lifelike motion, preserve face from reference" \
+  -F "image=@photo.jpg" \
+  -F "aspect=9:16" \
+  -F "resolution=720p" \
+  -F "duration=8"</code></pre>
+
+    <h3>Lấy trạng thái job</h3>
+    <div class="docs-endpoint">
+      <span class="docs-method get">GET</span>
+      <span class="path">/api/v1/jobs/{job_id}</span>
+    </div>
+    <p><strong>Response 200:</strong> <code>JobOut</code></p>
+    <p><strong>Response 404:</strong> <code>{"detail": "Job not found"}</code></p>
+    <pre class="docs-code"><code>curl http://localhost:8100/api/v1/jobs/job_a1b2c3d4 \
+  -H "Authorization: Bearer gkv_dev"</code></pre>
+
+    <h3>Xóa / hủy job</h3>
+    <div class="docs-endpoint">
+      <span class="docs-method delete">DELETE</span>
+      <span class="path">/api/v1/jobs/{job_id}</span>
+    </div>
+    <p>Xóa job và toàn bộ file (video, thumbnail, ảnh upload, file ComfyUI). Không xóa được job <code>running</code>. Job <code>queued</code> có thể hủy.</p>
+    <pre class="docs-code"><code>curl -X DELETE http://localhost:8100/api/v1/jobs/job_a1b2c3d4 \
+  -H "Authorization: Bearer gkv_dev"
+# => {"ok": true}</code></pre>
+  </section>
+
+  <!-- ── Job object ── -->
+  <section class="docs-section" id="job">
+    <h2>Đối tượng Job (JobOut)</h2>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Field</th><th>Type</th><th>Mô tả</th></tr>
+        <tr><td><code>id</code></td><td>string</td><td>ID job, dạng <code>job_&lt;hex&gt;</code></td></tr>
+        <tr><td><code>mode</code></td><td>string</td><td><code>text2video</code> | <code>image2video</code></td></tr>
+        <tr><td><code>status</code></td><td>string</td><td><code>queued</code> → <code>running</code> → <code>done</code> | <code>error</code></td></tr>
+        <tr><td><code>progress</code></td><td>float</td><td>0.0–1.0 khi đang chạy</td></tr>
+        <tr><td><code>prompt</code></td><td>string</td><td>Prompt đã gửi</td></tr>
+        <tr><td><code>error</code></td><td>string|null</td><td>Thông báo lỗi khi <code>status=error</code></td></tr>
+        <tr><td><code>video_url</code></td><td>string|null</td><td>Đường dẫn MP4 (có âm thanh) khi <code>done</code></td></tr>
+        <tr><td><code>thumb_url</code></td><td>string|null</td><td>Ảnh thumbnail JPEG</td></tr>
+        <tr><td><code>ref_image_url</code></td><td>string|null</td><td>Ảnh tham chiếu (image-to-video)</td></tr>
+        <tr><td><code>created_at</code></td><td>string|null</td><td>ISO 8601, múi giờ +7</td></tr>
+        <tr><td><code>started_at</code></td><td>string|null</td><td>Thời điểm bắt đầu render</td></tr>
+        <tr><td><code>finished_at</code></td><td>string|null</td><td>Thời điểm hoàn thành / lỗi</td></tr>
+        <tr><td><code>width</code>, <code>height</code></td><td>int|null</td><td>Kích thước output (server tự tính, snap /32)</td></tr>
+        <tr><td><code>frames</code>, <code>fps</code></td><td>int|null</td><td>Tham số video (fps luôn 24)</td></tr>
+        <tr><td><code>aspect</code></td><td>string|null</td><td>Ví dụ <code>16:9</code>, <code>9:16</code></td></tr>
+        <tr><td><code>resolution</code></td><td>string|null</td><td>Ví dụ <code>480p</code>, <code>720p</code></td></tr>
+        <tr><td><code>duration_sec</code></td><td>float|null</td><td>Thời lượng clip ≈ <code>frames / fps</code></td></tr>
+        <tr><td><code>elapsed_sec</code></td><td>int|null</td><td>Thời gian render (giây): <code>started_at</code> → <code>finished_at</code>, không tính chờ hàng</td></tr>
+      </table>
+    </div>
+    <h3>Vòng đời status</h3>
+    <div class="docs-flow">
+      <span>queued</span>
+      <span class="arrow">→</span>
+      <span>running</span>
+      <span class="arrow">→</span>
+      <span>done</span>
+    </div>
+    <div class="docs-flow">
+      <span>queued</span>
+      <span class="arrow">→</span>
+      <span>running</span>
+      <span class="arrow">→</span>
+      <span>error</span>
+    </div>
+  </section>
+
+  <!-- ── Params ── -->
+  <section class="docs-section" id="params">
+    <h2>Tham số generation</h2>
+    <p>API public dùng cùng lựa chọn đơn giản như Web UI. Server tự suy ra <code>width</code>, <code>height</code>, <code>frames</code>, <code>fps=24</code>, <code>steps=8</code>, <code>cfg=1.0</code>.</p>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Param</th><th>Mặc định</th><th>Giá trị</th><th>Ghi chú</th></tr>
+        <tr><td><code>prompt</code></td><td>—</td><td>1–4000 ký tự</td><td>Bắt buộc. Tiếng Anh cho kết quả tốt hơn.</td></tr>
+        <tr><td><code>negative_prompt</code></td><td>có sẵn</td><td>≤4000</td><td>Tùy chọn. Loại artifact, watermark…</td></tr>
+        <tr><td><code>aspect</code></td><td><code>16:9</code></td><td><code>16:9</code>, <code>9:16</code>, <code>1:1</code>, <code>4:3</code></td><td>Tỉ lệ khung hình</td></tr>
+        <tr><td><code>resolution</code></td><td><code>720p</code></td><td><code>480p</code>, <code>720p</code>, <code>1080p</code></td><td>Cạnh ngắn ≈ 480 / 704 / 1024 px</td></tr>
+        <tr><td><code>duration</code></td><td><code>5</code></td><td><code>3</code>, <code>5</code>, <code>8</code> (giây)</td><td>→ 73 / 121 / 193 frames @ 24fps</td></tr>
+        <tr><td><code>seed</code></td><td><code>0</code></td><td>0 … 2⁶³−1</td><td><code>0</code> = server random mỗi job</td></tr>
+      </table>
+    </div>
+
+    <h3>Bảng ánh xạ (giống Web UI)</h3>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>aspect</th><th>resolution</th><th>duration</th><th>Kết quả gần đúng</th></tr>
+        <tr><td><code>16:9</code></td><td><code>720p</code></td><td><code>5</code></td><td>1248 × 704 · ~5 giây</td></tr>
+        <tr><td><code>9:16</code></td><td><code>720p</code></td><td><code>3</code></td><td>704 × 1248 · ~3 giây</td></tr>
+        <tr><td><code>1:1</code></td><td><code>480p</code></td><td><code>8</code></td><td>480 × 480 · ~8 giây</td></tr>
+      </table>
+    </div>
+
+    <h3>Giới hạn theo VRAM profile</h3>
+    <p>Gọi <code>GET /ui/config</code> (không cần auth) để xem <code>allowed_resolutions</code> và <code>allowed_durations</code> hiện tại. Profile <code>max-gpu</code> thường chỉ cho <code>480p</code>, <code>720p</code> và tối đa 193 frames.</p>
+    <p>Server vẫn <strong>clamp</strong> kích thước pixel theo VRAM nếu cần — gửi vượt ngưỡng sẽ tự giảm, không lỗi.</p>
+  </section>
+
+  <!-- ── Errors ── -->
+  <section class="docs-section" id="errors">
+    <h2>Mã lỗi HTTP</h2>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Code</th><th>Ý nghĩa</th><th>Ví dụ <code>detail</code></th></tr>
+        <tr><td>401</td><td>Thiếu / sai API key</td><td><code>Missing API key</code>, <code>Invalid API key</code></td></tr>
+        <tr><td>404</td><td>Không tìm thấy</td><td><code>Job not found</code></td></tr>
+        <tr><td>422</td><td>Body không hợp lệ</td><td>prompt rỗng, resolution/duration không được phép…</td></tr>
+      </table>
+    </div>
+    <p>Lỗi inference (ComfyUI OOM, model missing…) trả về trong job: <code>status: "error"</code>, <code>error: "..."</code> — HTTP vẫn 200 khi poll job.</p>
+  </section>
+
+  <!-- ── Code examples ── -->
+  <section class="docs-section" id="examples">
+    <h2>Ví dụ tích hợp</h2>
+
+    <h3>JavaScript (fetch)</h3>
+    <pre class="docs-code"><code>const BASE = "http://localhost:8100";
+const API_KEY = "gkv_dev";
+
+async function createTextVideo(prompt) {
+  const res = await fetch(`${BASE}/api/v1/text-to-video`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      prompt,
+      aspect: "16:9",
+      resolution: "720p",
+      duration: 5,
+    }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+async function waitForJob(jobId, intervalMs = 3000) {
+  for (;;) {
+    const res = await fetch(`${BASE}/api/v1/jobs/${jobId}`, {
+      headers: { "Authorization": `Bearer ${API_KEY}` },
+    });
+    const job = await res.json();
+    if (job.status === "done") return `${BASE}${job.video_url}`;
+    if (job.status === "error") throw new Error(job.error);
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+// Usage
+const job = await createTextVideo("Ocean waves at golden hour, ambient sound");
+const mp4Url = await waitForJob(job.id);
+console.log("Download:", mp4Url);</code></pre>
+
+    <h3>Python (requests)</h3>
+    <pre class="docs-code"><code>import time
+import requests
+
+BASE = "http://localhost:8100"
+HEADERS = {"Authorization": "Bearer gkv_dev"}
+
+def create_image_video(image_path: str, prompt: str) -> str:
+    with open(image_path, "rb") as f:
+        r = requests.post(
+            f"{BASE}/api/v1/image-to-video",
+            headers=HEADERS,
+            files={"image": f},
+            data={
+                "prompt": prompt,
+                "aspect": "16:9",
+                "resolution": "720p",
+                "duration": 8,
+            },
+        )
+    r.raise_for_status()
+    return r.json()["id"]
+
+def wait_done(job_id: str) -> str:
+    while True:
+        j = requests.get(f"{BASE}/api/v1/jobs/{job_id}", headers=HEADERS).json()
+        if j["status"] == "done":
+            return BASE + j["video_url"]
+        if j["status"] == "error":
+            raise RuntimeError(j["error"])
+        time.sleep(3)
+
+job_id = create_image_video("photo.jpg", "Natural motion, preserve face")
+print(wait_done(job_id))</code></pre>
+
+    <h3>Webhook pattern (khuyến nghị)</h3>
+    <p>API hiện không có webhook. Pattern phổ biến:</p>
+    <ol>
+      <li>Client tạo job, lưu <code>job_id</code> vào DB.</li>
+      <li>Worker nội bộ poll <code>GET /api/v1/jobs/{id}</code> đến khi <code>done</code>/<code>error</code>.</li>
+      <li>Gọi webhook / push notification của app khi xong.</li>
+    </ol>
+  </section>
+
+  <!-- ── Notes ── -->
+  <section class="docs-section" id="notes">
+    <h2>Lưu ý vận hành</h2>
+    <ul>
+      <li><strong>Single GPU queue:</strong> Không gửi hàng chục job song song — chúng xếp hàng, thời gian chờ tăng tuyến tính.</li>
+      <li><strong>ComfyUI:</strong> Phải chạy cùng GKVideo (systemd <code>gkvideo</code> service). <code>/health</code> trả <code>comfyui: false</code> nếu chưa sẵn sàng.</li>
+      <li><strong>File TTL:</strong> Job <code>done</code>/<code>error</code>/<code>queued</code> (không <code>running</code>) tự xóa sau <strong>24 giờ</strong> cùng file trên disk. Cấu hình: <code>GKV_JOB_TTL_HOURS</code> (0 = tắt).</li>
+      <li><strong>Bảo mật:</strong> Đặt reverse proxy + HTTPS khi expose ra internet. Đổi <code>GKV_API_KEY</code> nếu cần. Route <code>/ui/*</code> không có API key — chỉ dùng nội bộ hoặc chặn ở proxy.</li>
+      <li><strong>Audio:</strong> MP4 output đã mux âm thanh AI (ambient/sync). Không cần bước TTS riêng.</li>
+      <li><strong>OpenAPI:</strong> Schema machine-readable tại <a href="/openapi.json">/openapi.json</a> — dùng generate SDK client.</li>
+    </ul>
+
+    <h3>Web UI routes (tham khảo, không cần API key)</h3>
+    <div class="docs-table-wrap">
+      <table class="docs-table">
+        <tr><th>Method</th><th>Path</th><th>Mô tả</th></tr>
+        <tr><td>GET</td><td><code>/ui/config</code></td><td>VRAM profile, resolution/duration cho phép</td></tr>
+        <tr><td>POST</td><td><code>/ui/text-to-video</code></td><td>Tạo job text (tham số chi tiết width/height/frames…)</td></tr>
+        <tr><td>POST</td><td><code>/ui/image-to-video</code></td><td>Tạo job image (multipart, tham số chi tiết)</td></tr>
+        <tr><td>GET</td><td><code>/ui/jobs</code></td><td>Danh sách job gần đây</td></tr>
+        <tr><td>GET</td><td><code>/ui/jobs/{id}</code></td><td>Chi tiết job</td></tr>
+        <tr><td>POST</td><td><code>/ui/jobs/{id}/retry</code></td><td>Thử lại (seed mới)</td></tr>
+        <tr><td>DELETE</td><td><code>/ui/jobs/{id}</code></td><td>Xóa / hủy job (queued được hủy)</td></tr>
+        <tr><td>DELETE</td><td><code>/ui/jobs</code></td><td>Xóa hàng loạt job done/error</td></tr>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

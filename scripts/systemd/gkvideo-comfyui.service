@@ -1,0 +1,17 @@
+[Unit]
+Description=GKVideo ComfyUI (LTX-2.3 inference)
+PartOf=gkvideo.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@GKV_ROOT@
+ExecStart=/bin/bash @GKV_ROOT@/scripts/run.sh comfyui
+Restart=on-failure
+RestartSec=15
+StandardOutput=append:@GKV_ROOT@/storage/logs/comfyui.log
+StandardError=append:@GKV_ROOT@/storage/logs/comfyui.log
+
+[Install]
+WantedBy=gkvideo.service

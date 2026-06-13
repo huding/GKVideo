@@ -1,0 +1,12 @@
+[Unit]
+Description=GKVideo (ComfyUI + API)
+Requires=gkvideo-comfyui.service gkvideo-app.service
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+
+[Install]
+WantedBy=default.target

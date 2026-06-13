@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+backend/venv/
+ComfyUI/
+
+# Data
+gkvideo.db
+storage/outputs/*
+storage/uploads/*
+storage/thumbnails/*
+storage/logs/*
+!storage/outputs/.gitkeep
+!storage/uploads/.gitkeep
+!storage/thumbnails/.gitkeep
+!storage/logs/.gitkeep
+
+# Env
+.env
+*.log

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GKVideo — Tạo video AI</title>
+<link rel="stylesheet" href="/style.css?v=12" />
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">GK</div>
+      <div>
+        <div class="brand-name">GKVideo</div>
+        <div class="brand-tag">LTX-2.3 · Video + âm thanh gốc</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <nav class="topbar-nav">
+        <a href="/api-docs">API Docs</a>
+      </nav>
+      <div class="status-pill" id="comfyStatus">
+        <span class="status-dot"></span>
+        <span class="status-text">Đang kiểm tra…</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="app-layout">
+  <section class="creator-panel">
+    <div class="panel-head">
+      <h1>Tạo video mới</h1>
+      <p>Chọn chế độ, mô tả ý tưởng và bấm tạo</p>
+    </div>
+
+    <div class="mode-switch" role="tablist">
+      <button type="button" class="mode-btn active" data-mode="text2video" role="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h14"/></svg>
+        Văn bản
+      </button>
+      <button type="button" class="mode-btn" data-mode="image2video" role="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 15l-5-5L5 19"/></svg>
+        Từ ảnh
+      </button>
+    </div>
+
+    <form id="genForm" class="creator-form" novalidate>
+      <div class="field image-only" hidden>
+        <span class="field-label">Ảnh bắt đầu</span>
+        <div class="image-picker" id="imagePicker">
+          <input type="file" id="image" accept="image/*" hidden />
+          <label class="image-pick-empty" id="uploadEmpty" for="image">
+            <span class="image-pick-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 15l-5-5L5 19"/></svg>
+            </span>
+            <span class="image-pick-text">Chọn ảnh</span>
+            <span class="image-pick-hint">kéo thả vào đây</span>
+          </label>
+          <div class="image-pick-filled" id="uploadFilled" hidden>
+            <img id="preview" alt="" />
+            <div class="image-pick-meta">
+              <span class="image-name" id="imageName"></span>
+              <div class="image-pick-actions">
+                <button type="button" class="btn-link" id="changeImage">Đổi ảnh</button>
+                <button type="button" class="btn-link danger" id="clearImage">Xóa</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="prompt">Mô tả video</label>
+        <textarea id="prompt" rows="4" maxlength="4000" required
+          placeholder="Mô tả chi tiết cảnh quay, chuyển động, ánh sáng, âm thanh mong muốn…"></textarea>
+        <div class="field-hint"><span id="promptCount">0</span> / 4000</div>
+      </div>
+
+      <div class="settings-block">
+        <span class="field-label">Tỉ lệ khung hình</span>
+        <div class="option-grid cols-4" id="aspectGroup">
+          <button type="button" class="option active" data-aspect="16:9">
+            <span class="ratio-box r-169"></span>
+            <span class="option-title">16:9</span>
+            <span class="option-sub">Ngang</span>
+          </button>
+          <button type="button" class="option" data-aspect="9:16">
+            <span class="ratio-box r-916"></span>
+            <span class="option-title">9:16</span>
+            <span class="option-sub">Dọc</span>
+          </button>
+          <button type="button" class="option" data-aspect="1:1">
+            <span class="ratio-box r-11"></span>
+            <span class="option-title">1:1</span>
+            <span class="option-sub">Vuông</span>
+          </button>
+          <button type="button" class="option" data-aspect="4:3">
+            <span class="ratio-box r-43"></span>
+            <span class="option-title">4:3</span>
+            <span class="option-sub">TV</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-block">
+          <span class="field-label">Độ phân giải</span>
+          <div class="option-grid cols-3" id="resolutionGroup">
+            <button type="button" class="option" data-resolution="480p"><span class="option-title">480p</span></button>
+            <button type="button" class="option active" data-resolution="720p"><span class="option-title">720p</span></button>
+            <button type="button" class="option" data-resolution="1080p"><span class="option-title">1080p</span></button>
+          </div>
+        </div>
+        <div class="settings-block">
+          <span class="field-label">Thời lượng</span>
+          <div class="option-grid cols-3" id="durationGroup">
+            <button type="button" class="option" data-duration="3"><span class="option-title">3s</span></button>
+            <button type="button" class="option active" data-duration="5"><span class="option-title">5s</span></button>
+            <button type="button" class="option" data-duration="8"><span class="option-title">8s</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="size-preview" id="sizePreview">1248 × 704 · 5 giây</div>
+
+      <details class="advanced">
+        <summary>Tuỳ chọn nâng cao</summary>
+        <div class="advanced-body">
+          <div class="field">
+            <label class="field-label" for="negative">Negative prompt</label>
+            <textarea id="negative" rows="2" placeholder="Những gì bạn không muốn xuất hiện…"></textarea>
+          </div>
+          <div class="field">
+            <span class="field-label">Seed</span>
+            <div class="seed-row">
+              <label class="toggle">
+                <input type="checkbox" id="randomSeed" checked />
+                <span class="toggle-track"></span>
+                <span>Ngẫu nhiên</span>
+              </label>
+              <input type="number" id="seed" value="0" min="0" disabled placeholder="Seed cố định" />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <button type="submit" class="btn-primary" id="submitBtn">
+        <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+        Tạo video
+      </button>
+    </form>
+  </section>
+
+  <section class="output-panel">
+    <div class="output-head">
+      <div>
+        <h2>Thư viện</h2>
+        <p id="jobCount">0 video</p>
+      </div>
+      <button type="button" class="btn-sm danger" id="cleanupBtn" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        Xóa job cũ
+      </button>
+    </div>
+    <div id="gallery" class="gallery">
+      <div class="empty-state" id="galleryEmpty">
+        <div class="empty-icon">🎬</div>
+        <p>Chưa có video nào</p>
+        <span>Video bạn tạo sẽ hiện ở đây</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<div id="confirmModal" class="modal" hidden>
+  <div class="modal-backdrop" data-dismiss></div>
+  <div class="modal-box" role="dialog" aria-modal="true">
+    <h3 id="confirmTitle">Xác nhận</h3>
+    <p id="confirmMsg"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn-sm" data-dismiss>Hủy</button>
+      <button type="button" class="btn-sm danger" id="confirmOk">Xóa</button>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js?v=15"></script>
+</body>
+</html>
