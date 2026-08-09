@@ -42,6 +42,20 @@ def get_history(prompt_id: str) -> dict:
     return r.json()
 
 
+def _normalize_ref_image(src: Path, dest: Path) -> None:
+    """Re-encode to baseline RGB JPEG.
+
+    Progressive/JFIF multi-scan files are decoded by ComfyUI LoadImage via PyAV
+    as multiple frames of different sizes (e.g. 1440x1800 then 720x900), which
+    crashes with: stack expects each tensor to be equal size.
+    """
+    from PIL import Image, ImageOps
+
+    with Image.open(src) as im:
+        im = ImageOps.exif_transpose(im)
+        im.convert("RGB").save(dest, format="JPEG", quality=95, optimize=True, progressive=False)
+
+
 def upload_image(local_path: str) -> str:
     """Stage a reference image in ComfyUI's input folder. Returns its filename."""
     p = Path(local_path)
@@ -50,26 +64,31 @@ def upload_image(local_path: str) -> str:
 
     dest_dir = settings.COMFY_INPUT_DIR
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / p.name
-    shutil.copy2(p, dest)
+    dest = dest_dir / f"{p.stem}.jpg"
+    try:
+        _normalize_ref_image(p, dest)
+    except Exception:
+        # Fallback: raw copy (non-image or pillow missing) — may still fail in ComfyUI.
+        dest = dest_dir / p.name
+        shutil.copy2(p, dest)
 
     if not dest.is_file() or dest.stat().st_size == 0:
         raise RuntimeError(f"Failed to stage reference image in ComfyUI input: {dest}")
 
     # Keep HTTP upload as a secondary sync path for setups where input is remote.
     try:
-        content = p.read_bytes()
-        files = {"image": (p.name, content, "application/octet-stream")}
+        content = dest.read_bytes()
+        files = {"image": (dest.name, content, "image/jpeg")}
         data = {"overwrite": "true"}
         r = requests.post(
             f"{settings.comfy_http}/upload/image", files=files, data=data, timeout=60
         )
         if r.ok:
-            return r.json().get("name", p.name)
+            return r.json().get("name", dest.name)
     except Exception:
         pass
 
-    return p.name
+    return dest.name
 
 
 def is_alive() -> bool:
