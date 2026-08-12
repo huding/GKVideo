@@ -50,16 +50,24 @@ def image_to_video(
     return _job(create_job(req, mode="image2video", image=image))
 
 
-@router.get("/jobs/{job_id}", response_model=JobOut)
-def get_job(job_id: str):
-    return _job(job_id)
+@router.get("/jobs/count")
+def count_jobs():
+    with SessionLocal() as s:
+        return {"total": s.query(Job).count()}
 
 
 @router.get("/jobs", response_model=list[JobOut])
-def list_jobs(limit: int = 50):
+def list_jobs(limit: int = 20, offset: int = 0):
     with SessionLocal() as s:
-        rows = s.scalars(select(Job).order_by(desc(Job.created_at)).limit(limit)).all()
+        rows = s.scalars(
+            select(Job).order_by(desc(Job.created_at)).offset(offset).limit(limit)
+        ).all()
         return [JobOut.from_model(j) for j in rows]
+
+
+@router.get("/jobs/{job_id}", response_model=JobOut)
+def get_job(job_id: str):
+    return _job(job_id)
 
 
 @router.post("/jobs/{job_id}/retry", response_model=JobOut)

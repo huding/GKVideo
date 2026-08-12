@@ -4,6 +4,12 @@ let mode = "text2video";
 const jobs = new Map();
 const pollers = new Map();
 
+// ── Pagination state (khai báo sớm, dùng bởi updateEmpty / upsertJob) ──
+const PAGE_SIZE = 20;
+let currentPage = 0;   // 0-based
+let totalJobs = 0;
+let isLoadingPage = false;
+
 const FPS = 24, STEPS = 8, CFG = 1.0;
 const ASPECTS = { "16:9": {w:16,h:9}, "9:16": {w:9,h:16}, "1:1": {w:1,h:1}, "4:3": {w:4,h:3} };
 const RESOLUTIONS = { "480p": 480, "720p": 704, "1080p": 1024 };
@@ -173,8 +179,8 @@ $("confirmOk").addEventListener("click", () => {
 });
 
 function updateEmpty() {
-  $("galleryEmpty").hidden = jobs.size > 0;
-  $("jobCount").textContent = `${jobs.size} video`;
+  $("galleryEmpty").hidden = totalJobs > 0;
+  $("jobCount").textContent = `${totalJobs} video`;
   const hasFinished = [...jobs.values()].some((j) => j.status === "done" || j.status === "error");
   $("cleanupBtn").hidden = !hasFinished;
 }
@@ -430,22 +436,35 @@ function upsertJob(job) {
   jobs.set(job.id, job);
   let card = document.getElementById("card-" + job.id);
   if (!card) {
+    // New job submitted — if we're not on page 0, jump there so user sees it.
+    if (currentPage !== 0) {
+      loadPage(0);
+      return;
+    }
+    // On page 0: inject at top, evict last card if over PAGE_SIZE.
     card = document.createElement("article");
     card.className = "card";
     card.id = "card-" + job.id;
+    const gallery = $("gallery");
     const empty = $("galleryEmpty");
     if (empty && !empty.hidden) {
-      $("gallery").appendChild(card);
+      gallery.appendChild(card);
     } else {
-      $("gallery").prepend(card);
+      gallery.prepend(card);
     }
+    totalJobs = Math.max(totalJobs, jobs.size);
+    // Drop overflowing card from DOM (it lives on next page)
+    const cards = gallery.querySelectorAll(".card");
+    if (cards.length > PAGE_SIZE) cards[cards.length - 1].remove();
   } else {
     card.innerHTML = renderCard(job);
     updateEmpty();
+    updatePager();
     return;
   }
   card.innerHTML = renderCard(job);
   updateEmpty();
+  updatePager();
 }
 
 function removeJob(id) {
@@ -453,7 +472,9 @@ function removeJob(id) {
   document.getElementById("card-" + id)?.remove();
   const t = pollers.get(id);
   if (t) { clearTimeout(t); pollers.delete(id); }
-  updateEmpty();
+  totalJobs = Math.max(0, totalJobs - 1);
+  // Reload current page to backfill the gap from next page
+  loadPage(Math.min(currentPage, Math.max(0, totalPages() - 1)));
 }
 
 function trackJob(id) {
@@ -534,23 +555,76 @@ $("cleanupBtn").addEventListener("click", async () => {
     const r = await fetch("/ui/jobs", { method: "DELETE" });
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || "Lỗi dọn dẹp");
-    finished.forEach((j) => removeJob(j.id));
     toast(`Đã xóa ${data.deleted || finished.length} job`, "ok");
+    // Stop pollers for deleted jobs, then reload current page cleanly
+    finished.forEach((j) => {
+      const t = pollers.get(j.id);
+      if (t) { clearTimeout(t); pollers.delete(j.id); }
+    });
+    await loadPage(0);
   } catch (err) { toast(err.message, "err"); }
   finally { btn.disabled = false; }
 });
 
+// ── Pagination ──
+
+function totalPages() { return Math.max(1, Math.ceil(totalJobs / PAGE_SIZE)); }
+
+function updatePager() {
+  const pages = totalPages();
+  const pager = $("pager");
+  pager.hidden = totalJobs <= PAGE_SIZE;
+  $("pageInfo").textContent = `${currentPage + 1} / ${pages}`;
+  $("prevPage").disabled = currentPage === 0;
+  $("nextPage").disabled = currentPage >= pages - 1;
+}
+
+async function loadPage(page) {
+  if (isLoadingPage) return;
+  isLoadingPage = true;
+  currentPage = page;
+  try {
+    const offset = page * PAGE_SIZE;
+    const [countD, list] = await Promise.all([
+      fetch("/ui/jobs/count").then(r => r.json()),
+      fetch(`/ui/jobs?limit=${PAGE_SIZE}&offset=${offset}`).then(r => r.json()),
+    ]);
+    totalJobs = countD.total || 0;
+
+    // Stop polling jobs that are no longer on this page
+    const currentIds = new Set(list.map(j => j.id));
+    for (const [id, t] of pollers.entries()) {
+      if (!currentIds.has(id)) { clearTimeout(t); pollers.delete(id); }
+    }
+
+    // Clear gallery, repopulate in display order (newest first)
+    const gallery = $("gallery");
+    gallery.querySelectorAll(".card").forEach(c => c.remove());
+    jobs.clear();
+
+    list.forEach(j => {
+      jobs.set(j.id, j);
+      const card = document.createElement("article");
+      card.className = "card";
+      card.id = "card-" + j.id;
+      card.innerHTML = renderCard(j);
+      gallery.appendChild(card);
+      if (j.status === "queued" || j.status === "running") trackJob(j.id);
+    });
+
+    updateEmpty();
+    updatePager();
+  } catch { /* ignore */ }
+  finally { isLoadingPage = false; }
+}
+
+$("prevPage").addEventListener("click", () => { if (currentPage > 0) loadPage(currentPage - 1); });
+$("nextPage").addEventListener("click", () => { if (currentPage < totalPages() - 1) loadPage(currentPage + 1); });
+
 // ── Load history ──
 
 async function loadHistory() {
-  try {
-    const list = await (await fetch("/ui/jobs?limit=30")).json();
-    // API returns newest-first; prepend in oldest-first order so newest stays on top.
-    [...list].reverse().forEach((j) => {
-      upsertJob(j);
-      if (j.status === "queued" || j.status === "running") trackJob(j.id);
-    });
-  } catch { /* ignore */ }
+  await loadPage(0);
 }
 loadHistory();
 

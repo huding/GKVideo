@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>GKVideo — Tạo video AI</title>
-<link rel="stylesheet" href="/style.css?v=12" />
+<link rel="stylesheet" href="/style.css?v=13" />
 </head>
 <body>
 <header class="topbar">
@@ -171,6 +171,11 @@
         <span>Video bạn tạo sẽ hiện ở đây</span>
       </div>
     </div>
+    <div id="pager" class="pager" hidden>
+      <button type="button" class="btn-sm" id="prevPage" disabled>← Trước</button>
+      <span id="pageInfo" class="page-info">1 / 1</span>
+      <button type="button" class="btn-sm" id="nextPage" disabled>Sau →</button>
+    </div>
   </section>
 </main>
 
@@ -188,6 +193,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=15"></script>
+<script src="/app.js?v=16"></script>
 </body>
 </html>
